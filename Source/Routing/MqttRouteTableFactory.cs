@@ -26,7 +26,8 @@ namespace MQTTnet.AspNetCore.Routing
             DynamicallyAccessedMemberTypes.NonPublicProperties;
 
         private static readonly ConcurrentDictionary<Key, MqttRouteTable> Cache = new ConcurrentDictionary<Key, MqttRouteTable>();
-        public static readonly IComparer<MqttRoute> RoutePrecedence = Comparer<MqttRoute>.Create(RouteComparison);
+        private static readonly IComparer<MqttRoute> DefaultRoutePrecedence = Comparer<MqttRoute>.Create(
+            (left, right) => RouteComparison(left, right, StringComparer.OrdinalIgnoreCase));
 
         /// <summary>
         /// Given a list of assemblies, find all instances of MqttControllers and wire up routing for them. Instances of
@@ -270,7 +271,8 @@ namespace MQTTnet.AspNetCore.Routing
 
         internal static MqttRouteTable Create(MqttApplicationModel applicationModel, StringComparer topicSegmentComparer)
         {
-            var catalogBeforeSorting = new MqttRouteCatalog(applicationModel);
+            topicSegmentComparer ??= StringComparer.OrdinalIgnoreCase;
+            var catalogBeforeSorting = new MqttRouteCatalog(applicationModel, topicSegmentComparer: topicSegmentComparer);
             catalogBeforeSorting.ThrowIfErrors();
 
             var routes = new List<MqttRoute>();
@@ -306,7 +308,10 @@ namespace MQTTnet.AspNetCore.Routing
                 routes.Add(entry);
             }
 
-            var sortedRoutes = routes.OrderBy(id => id, RoutePrecedence).ToArray();
+            var routePrecedence = topicSegmentComparer == StringComparer.OrdinalIgnoreCase
+                ? DefaultRoutePrecedence
+                : Comparer<MqttRoute>.Create((left, right) => RouteComparison(left, right, topicSegmentComparer));
+            var sortedRoutes = routes.OrderBy(route => route, routePrecedence).ToArray();
             var catalog = new MqttRouteCatalog(
                 applicationModel,
                 sortedRoutes
@@ -676,20 +681,19 @@ namespace MQTTnet.AspNetCore.Routing
         /// more specific than /Parameter /Route/With/{parameter} is more specific than /{multiple}/With/{parameters}
         /// /Product/{id:int} is more specific than /Product/{id}
         ///
-        /// Routes can be ambiguous if: They are composed of literals and those literals have the same values (case
-        /// insensitive) They are composed of a mix of literals and parameters, in the same relative order and the
-        /// literals have the same values. For example:
+        /// Routes can be ambiguous when corresponding literals compare equal under the configured topic comparer
+        /// and corresponding parameter segments have the same precedence. For example:
         /// * /literal and /Literal /{parameter}/literal and /{something}/literal /{parameter:constraint}/literal and /{something:constraint}/literal
         ///
         /// To calculate the precedence we sort the list of routes as follows:
         /// * Shorter routes go first.
         /// * A literal wins over a parameter in precedence.
-        /// * For literals with different values (case insensitive) we choose the lexical order
+        /// * For literals with different values we use the order of the configured topic comparer.
         /// * For parameters with different numbers of constraints, the one with more wins If we get to the end of the
         /// comparison routing we've detected an ambiguous pair of routes.
         /// * Catch-all routes go last
         /// </summary>
-        internal static int RouteComparison(MqttRoute x, MqttRoute y)
+        private static int RouteComparison(MqttRoute x, MqttRoute y, StringComparer topicSegmentComparer)
         {
             if (ReferenceEquals(x, y))
             {
@@ -772,7 +776,7 @@ namespace MQTTnet.AspNetCore.Routing
                     }
                     else
                     {
-                        var comparison = string.Compare(xSegment.Value, ySegment.Value, StringComparison.OrdinalIgnoreCase);
+                        var comparison = topicSegmentComparer.Compare(xSegment.Value, ySegment.Value);
 
                         if (comparison != 0)
                         {

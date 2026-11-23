@@ -9,14 +9,16 @@ namespace MQTTnet.AspNetCore.Routing
     {
         public const string AmbiguousRouteCode = "MQTTRoute001";
 
-        public static IReadOnlyList<MqttRouteDiagnostic> CreateDiagnostics(IReadOnlyList<MqttRouteModel> routes)
+        public static IReadOnlyList<MqttRouteDiagnostic> CreateDiagnostics(
+            IReadOnlyList<MqttRouteModel> routes,
+            StringComparer topicSegmentComparer)
         {
             var diagnostics = new List<MqttRouteDiagnostic>();
             for (var i = 0; i < routes.Count; i++)
             {
                 for (var j = i + 1; j < routes.Count; j++)
                 {
-                    if (!AreAmbiguous(routes[i], routes[j]))
+                    if (!AreAmbiguous(routes[i], routes[j], topicSegmentComparer))
                     {
                         continue;
                     }
@@ -32,7 +34,7 @@ namespace MQTTnet.AspNetCore.Routing
             return diagnostics;
         }
 
-        private static bool AreAmbiguous(MqttRouteModel left, MqttRouteModel right)
+        private static bool AreAmbiguous(MqttRouteModel left, MqttRouteModel right, StringComparer topicSegmentComparer)
         {
             if (left.Segments.Count != right.Segments.Count)
             {
@@ -56,7 +58,7 @@ namespace MQTTnet.AspNetCore.Routing
 
                 if (!leftSegment.IsParameter)
                 {
-                    if (!string.Equals(leftSegment.Literal, rightSegment.Literal, StringComparison.OrdinalIgnoreCase))
+                    if (!topicSegmentComparer.Equals(leftSegment.Literal, rightSegment.Literal))
                     {
                         return false;
                     }

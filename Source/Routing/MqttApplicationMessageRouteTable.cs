@@ -28,7 +28,7 @@ namespace MQTTnet.AspNetCore.Routing
             var applicationModel = new MqttApplicationModel(
                 controllers: null,
                 routes: routes.Select(route => route.RouteModel).ToArray());
-            Catalog = new MqttRouteCatalog(applicationModel);
+            Catalog = new MqttRouteCatalog(applicationModel, topicSegmentComparer: _topicSegmentComparer);
             Catalog.ThrowIfErrors();
         }
 

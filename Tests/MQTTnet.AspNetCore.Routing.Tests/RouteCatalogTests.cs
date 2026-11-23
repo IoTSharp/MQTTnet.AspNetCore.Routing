@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MQTTnet.AspNetCore.Routing.Attributes;
+using MQTTnet.AspNetCore.Routing.Testing;
 using System;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -106,16 +107,80 @@ namespace MQTTnet.AspNetCore.Routing.Tests
         }
 
         [TestMethod]
-        public void ControllerRouting_DetectsAmbiguousRoutesAtStartup()
+        [DataRow(false)]
+        [DataRow(true)]
+        public void ControllerRouting_DetectsAmbiguousRoutesAtStartup(bool caseSensitive)
         {
             using var services = new ServiceCollection()
-                .AddMqttControllers<AmbiguousCatalogController>()
+                .AddMqttControllers<AmbiguousCatalogController>(options => options.WithCaseSensitiveTopicMatching(caseSensitive))
                 .BuildServiceProvider();
 
             var exception = AssertThrows<InvalidOperationException>(
                 () => services.GetRequiredService<MqttRouteCatalog>());
 
             StringAssert.Contains(exception.Message, MqttRouteCatalogDiagnostics.AmbiguousRouteCode);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task ControllerRouting_CaseSensitiveAliasesRegisterAndDispatch(bool useExplicitControllerTypes)
+        {
+            using var host = MqttRoutingTestHost.Create(services =>
+            {
+                if (useExplicitControllerTypes)
+                {
+                    services.AddMqttControllers(new[] { typeof(CaseAliasController) },
+                        options => options.WithCaseSensitiveTopicMatching());
+                }
+                else
+                {
+                    services.AddMqttControllers<CaseAliasController>(options => options.WithCaseSensitiveTopicMatching());
+                }
+            });
+
+            Assert.IsFalse(host.Catalog.HasErrors);
+            Assert.AreEqual(2, host.Catalog.Routes.Count);
+            Assert.AreEqual("catalog/{deviceId}/casealias", host.Match("catalog/device-1/casealias").Template);
+            Assert.AreEqual("catalog/{deviceId}/CaseAlias", host.Match("catalog/device-1/CaseAlias").Template);
+            Assert.IsFalse(host.Match("catalog/device-1/CASEALIAS").IsMatched);
+
+            var result = await host.InvokeControllerAsync(MqttTestMessages.Create("catalog/device-1/casealias", ""));
+            Assert.IsTrue(result.IsMatched);
+            Assert.IsTrue(result.ModelState.IsValid);
+            result = await host.InvokeControllerAsync(MqttTestMessages.Create("catalog/device-1/CaseAlias", ""));
+            Assert.IsTrue(result.IsMatched);
+            Assert.IsTrue(result.ModelState.IsValid);
+        }
+
+        [TestMethod]
+        public void ControllerRouting_DefaultComparerRejectsAliasesThatDifferOnlyInCase()
+        {
+            using var services = new ServiceCollection()
+                .AddMqttControllers<CaseAliasController>()
+                .BuildServiceProvider();
+
+            var exception = AssertThrows<InvalidOperationException>(
+                () => services.GetRequiredService<MqttRouteCatalog>());
+
+            StringAssert.Contains(exception.Message, MqttRouteCatalogDiagnostics.AmbiguousRouteCode);
+        }
+
+        [TestMethod]
+        public void SlimRouting_CaseSensitiveTableUsesSameComparerForDiagnosticsAndMatching()
+        {
+            var table = new MqttApplicationMessageRouteTable(new[]
+            {
+                MqttApplicationMessageRoute.Create("catalog/slim/{deviceId}/telemetry", static _ => ValueTask.CompletedTask),
+                MqttApplicationMessageRoute.Create("catalog/slim/{deviceId}/Telemetry", static _ => ValueTask.CompletedTask),
+            }, StringComparer.Ordinal);
+
+            Assert.IsFalse(table.Catalog.HasErrors);
+            Assert.IsTrue(table.TryMatch("catalog/slim/device-1/telemetry", out var lowercase, out _));
+            Assert.AreEqual("catalog/slim/{deviceId}/telemetry", lowercase!.RouteModel.Template);
+            Assert.IsTrue(table.TryMatch("catalog/slim/device-1/Telemetry", out var pascalCase, out _));
+            Assert.AreEqual("catalog/slim/{deviceId}/Telemetry", pascalCase!.RouteModel.Template);
+            Assert.IsFalse(table.TryMatch("catalog/slim/device-1/TELEMETRY", out _, out _));
         }
 
         [TestMethod]
@@ -202,6 +267,18 @@ namespace MQTTnet.AspNetCore.Routing.Tests
                 MqttActionExecutionDelegate next)
             {
                 return next();
+            }
+        }
+
+        [MqttController]
+        [MqttRoute("catalog/{deviceId}/casealias")]
+        [MqttRoute("catalog/{deviceId}/[controller]")]
+        private sealed class CaseAliasController
+        {
+            [MqttRoute]
+            public MqttResult Report(string deviceId)
+            {
+                return new MqttSuppressResult(deviceId);
             }
         }
 

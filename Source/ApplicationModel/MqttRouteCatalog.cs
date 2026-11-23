@@ -15,12 +15,14 @@ namespace MQTTnet.AspNetCore.Routing
         internal MqttRouteCatalog(
             MqttApplicationModel applicationModel,
             IEnumerable<MqttRouteModel>? routes = null,
-            IEnumerable<MqttRouteDiagnostic>? diagnostics = null)
+            IEnumerable<MqttRouteDiagnostic>? diagnostics = null,
+            StringComparer? topicSegmentComparer = null)
         {
             ApplicationModel = applicationModel ?? throw new ArgumentNullException(nameof(applicationModel));
             Routes = MqttModelCollection.ToReadOnlyList(routes ?? applicationModel.Routes);
             Diagnostics = MqttModelCollection.ToReadOnlyList(
-                diagnostics ?? MqttRouteCatalogDiagnostics.CreateDiagnostics(Routes));
+                diagnostics ?? MqttRouteCatalogDiagnostics.CreateDiagnostics(
+                    Routes, topicSegmentComparer ?? StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>

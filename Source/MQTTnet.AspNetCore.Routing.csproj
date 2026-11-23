@@ -15,8 +15,8 @@
 		<LangVersion>default</LangVersion>
 		<RepositoryUrl>https://github.com/IoTSharp/MQTTnet.AspNetCore.Routing</RepositoryUrl>
 		<RepositoryType>GIT</RepositoryType>
-		<PackageReleaseNotes>Align package and assembly versions for the validated 5.3.1 mainline and publish the tested package through a strict tag workflow.</PackageReleaseNotes>
-		<Version>5.3.1</Version>
+		<PackageReleaseNotes>Use the configured topic comparer for route ambiguity checks and precedence so case-sensitive topic aliases can coexist.</PackageReleaseNotes>
+		<Version>5.3.2</Version>
 		<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
 		<PackageProjectUrl>https://github.com/IoTSharp/MQTTnet.AspNetCore.Routing</PackageProjectUrl>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
